@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/microsoft/TypeScript/tsc/internal/tspath"
 	"github.com/microsoft/TypeScript/tsc/internal/vfs"
 )
 
@@ -58,10 +59,15 @@ func (f *rootFS) absolute(rel string) string {
 	return filepath.ToSlash(filepath.Join(f.name, filepath.FromSlash(rel)))
 }
 
-func (f *rootFS) UseCaseSensitiveFileNames() bool { return f.caseSensitive }
+func (f *rootFS) CaseSensitivity() tspath.CaseSensitivity {
+	if f.caseSensitive {
+		return tspath.CaseSensitive
+	}
+	return tspath.CaseInsensitive
+}
 
-func (f *rootFS) Stat(name string) vfs.FileInfo {
-	rel, ok := f.relative(name)
+func (f *rootFS) Stat(name tspath.RootedPath) vfs.FileInfo {
+	rel, ok := f.relative(name.AsString())
 	if !ok {
 		return nil
 	}
@@ -72,18 +78,18 @@ func (f *rootFS) Stat(name string) vfs.FileInfo {
 	return info
 }
 
-func (f *rootFS) FileExists(name string) bool {
-	info := f.Stat(name)
+func (f *rootFS) FileExists(name tspath.RootedFilePath) bool {
+	info := f.Stat(name.AsPath())
 	return info != nil && info.Mode().IsRegular()
 }
 
-func (f *rootFS) DirectoryExists(name string) bool {
-	info := f.Stat(name)
+func (f *rootFS) DirectoryExists(name tspath.RootedDirectoryPath) bool {
+	info := f.Stat(tspath.RootedPath(name))
 	return info != nil && info.IsDir()
 }
 
-func (f *rootFS) ReadFile(name string) (string, bool) {
-	rel, ok := f.relative(name)
+func (f *rootFS) ReadFile(name tspath.RootedFilePath) (string, bool) {
+	rel, ok := f.relative(name.AsString())
 	if !ok || !f.FileExists(name) {
 		return "", false
 	}
@@ -100,8 +106,8 @@ func (f *rootFS) ReadFile(name string) (string, bool) {
 	return string(data), err == nil
 }
 
-func (f *rootFS) GetAccessibleEntries(name string) (result vfs.Entries) {
-	rel, ok := f.relative(name)
+func (f *rootFS) GetAccessibleEntries(name tspath.RootedDirectoryPath) (result vfs.Entries) {
+	rel, ok := f.relative(name.AsString())
 	if !ok || !f.DirectoryExists(name) {
 		return result
 	}
@@ -110,7 +116,11 @@ func (f *rootFS) GetAccessibleEntries(name string) (result vfs.Entries) {
 		return result
 	}
 	for _, entry := range entries {
-		info := f.Stat(f.absolute(filepath.Join(rel, entry.Name())))
+		path, ok := tspath.TryRootedPathFromNormalized(f.absolute(filepath.Join(rel, entry.Name())))
+		if !ok {
+			continue
+		}
+		info := f.Stat(path)
 		if info == nil {
 			continue
 		}
@@ -129,21 +139,11 @@ func (f *rootFS) GetAccessibleEntries(name string) (result vfs.Entries) {
 	return result
 }
 
-func (f *rootFS) WalkDir(name string, fn vfs.WalkDirFunc) error {
-	rel, ok := f.relative(name)
-	if !ok {
-		return fn(name, nil, fs.ErrPermission)
-	}
-	return fs.WalkDir(f.root.FS(), filepath.ToSlash(rel), func(path string, entry fs.DirEntry, err error) error {
-		return fn(f.absolute(path), entry, err)
-	})
-}
-
 // Realpath resolves relative symlinks using rooted Lstat/Readlink, never
 // filepath.EvalSymlinks on an unrestricted OS path. An escape or unresolved
 // name is left unchanged; subsequent rooted reads still reject the escape.
-func (f *rootFS) Realpath(name string) string {
-	rel, ok := f.relative(name)
+func (f *rootFS) Realpath(name tspath.RootedPath) tspath.RootedPath {
+	rel, ok := f.relative(name.AsString())
 	if !ok {
 		return name
 	}
@@ -182,12 +182,21 @@ func (f *rootFS) Realpath(name string) string {
 		}
 		resolved = append(resolved, part)
 	}
-	return f.absolute(filepath.Join(resolved...))
+	if path, ok := tspath.TryRootedPathFromNormalized(f.absolute(filepath.Join(resolved...))); ok {
+		return path
+	}
+	return name
 }
 
-func (*rootFS) WriteFile(string, string) error  { return fs.ErrPermission }
-func (*rootFS) AppendFile(string, string) error { return fs.ErrPermission }
-func (*rootFS) Remove(string) error             { return fs.ErrPermission }
-func (*rootFS) Chtimes(string, time.Time, time.Time) error {
+func (*rootFS) WriteFile(tspath.RootedFilePath, string) error {
+	return fs.ErrPermission
+}
+func (*rootFS) AppendFile(tspath.RootedFilePath, string) error {
+	return fs.ErrPermission
+}
+func (*rootFS) Remove(tspath.RootedPath) error {
+	return fs.ErrPermission
+}
+func (*rootFS) Chtimes(tspath.RootedPath, time.Time, time.Time) error {
 	return fs.ErrPermission
 }
