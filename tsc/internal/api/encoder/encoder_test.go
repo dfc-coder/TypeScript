@@ -19,9 +19,11 @@ import (
 
 func TestEncodeSourceFile(t *testing.T) {
 	t.Parallel()
+	assert.Equal(t, encoder.HeaderSize, 64)
+	assert.Equal(t, encoder.NodeSize, 28)
 	sourceFile := parser.ParseSourceFile(ast.SourceFileParseOptions{
 		FileName: "/test.ts",
-		Path:     "/test.ts",
+		PathKey:  "/test.ts",
 	}, "import { bar } from \"bar\";\nexport function foo<T, U>(a: string, b: string): any {}\nfoo();", core.ScriptKindTS)
 	t.Run("baseline", func(t *testing.T) {
 		t.Parallel()
@@ -37,12 +39,12 @@ func TestEncodeSourceFile(t *testing.T) {
 
 func TestEncodeContentMapperSourceFileMetadata(t *testing.T) {
 	t.Parallel()
-	if encoder.ProtocolVersion != 8 {
-		t.Fatalf("protocol version = %d, want 8", encoder.ProtocolVersion)
+	if encoder.ProtocolVersion != 10 {
+		t.Fatalf("protocol version = %d, want 10", encoder.ProtocolVersion)
 	}
 	sourceFile := parser.ParseSourceFile(ast.SourceFileParseOptions{
 		FileName: "/component.vue",
-		Path:     "/component.vue",
+		PathKey:  "/component.vue",
 	}, "😀virtual", core.ScriptKindTS)
 	sourceFile.SetContentMapperInfo(ast.ContentMapperSourceFileInfo{
 		OriginalText:    "😀original",
@@ -63,12 +65,12 @@ func TestEncodeContentMapperSourceFileMetadata(t *testing.T) {
 	nodesOffset := readUint32(buf, encoder.HeaderOffsetNodes)
 	rootData := readUint32(buf, int(nodesOffset)+encoder.NodeSize+encoder.NodeOffsetData)
 	extendedOffset := readUint32(buf, encoder.HeaderOffsetExtendedData) + (rootData & encoder.NodeDataStringIndexMask)
-	if int(extendedOffset)+76 > len(buf) {
+	if int(extendedOffset)+80 > len(buf) {
 		t.Fatalf("invalid extended offset %d (nodes=%d rootData=%#x extendedData=%d len=%d)", extendedOffset, nodesOffset, rootData, readUint32(buf, encoder.HeaderOffsetExtendedData), len(buf))
 	}
-	contentMapperIndex := readUint32(buf, int(extendedOffset)+64)
-	virtualFileNameIndex := readUint32(buf, int(extendedOffset)+68)
-	diagnosticDirectivesOffset := readUint32(buf, int(extendedOffset)+72)
+	contentMapperIndex := readUint32(buf, int(extendedOffset)+68)
+	virtualFileNameIndex := readUint32(buf, int(extendedOffset)+72)
+	diagnosticDirectivesOffset := readUint32(buf, int(extendedOffset)+76)
 	assert.Equal(t, encodedString(buf, contentMapperIndex), "mapper@1.0.0")
 	assert.Equal(t, encodedString(buf, virtualFileNameIndex), "/component.vue.ts")
 	structuredDataOffset := readUint32(buf, encoder.HeaderOffsetStructuredData)
@@ -95,7 +97,7 @@ func TestEncodeSourceFileWithUnicodeEscapes(t *testing.T) {
 	t.Parallel()
 	sourceFile := parser.ParseSourceFile(ast.SourceFileParseOptions{
 		FileName: "/test.ts",
-		Path:     "/test.ts",
+		PathKey:  "/test.ts",
 	}, `let a = "😃"; let b = "\ud83d\ude03"; let c = "\udc00\ud83d\ude03"; let d = "\ud83d\ud83d\ude03"`, core.ScriptKindTS)
 	t.Run("baseline", func(t *testing.T) {
 		t.Parallel()
@@ -113,7 +115,7 @@ func TestBuildNodeIndexTableMatchesEncode(t *testing.T) {
 	t.Parallel()
 	sourceFile := parser.ParseSourceFile(ast.SourceFileParseOptions{
 		FileName: "/test.ts",
-		Path:     "/test.ts",
+		PathKey:  "/test.ts",
 	}, "import { bar } from \"bar\";\nexport function foo<T, U>(a: string, b: string): any {}\nfoo();", core.ScriptKindTS)
 
 	_, encodeTable, err := encoder.EncodeSourceFile(sourceFile)
@@ -147,7 +149,7 @@ func BenchmarkEncodeSourceFile(b *testing.B) {
 	assert.NilError(b, err)
 	sourceFile := parser.ParseSourceFile(ast.SourceFileParseOptions{
 		FileName: "/checker.ts",
-		Path:     "/checker.ts",
+		PathKey:  "/checker.ts",
 	}, string(fileContent), core.ScriptKindTS)
 
 	for b.Loop() {
@@ -162,7 +164,7 @@ func BenchmarkBuildNodeIndexTable(b *testing.B) {
 	assert.NilError(b, err)
 	sourceFile := parser.ParseSourceFile(ast.SourceFileParseOptions{
 		FileName: "/checker.ts",
-		Path:     "/checker.ts",
+		PathKey:  "/checker.ts",
 	}, string(fileContent), core.ScriptKindTS)
 
 	for b.Loop() {
