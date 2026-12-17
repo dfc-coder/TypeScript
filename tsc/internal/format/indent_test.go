@@ -20,7 +20,7 @@ func TestGetContainingList_NamedImports(t *testing.T) {
 
 	sourceFile := parser.ParseSourceFile(ast.SourceFileParseOptions{
 		FileName: "/test.ts",
-		Path:     "/test.ts",
+		PathKey:  "/test.ts",
 	}, text, core.ScriptKindTS)
 
 	// Find ImportSpecifier nodes (AAA and BBB)
@@ -37,6 +37,22 @@ func TestGetContainingList_NamedImports(t *testing.T) {
 		assert.Assert(t, list != nil, "GetContainingList should return non-nil for import specifier")
 		assert.Assert(t, len(list.Nodes) == 2, "Expected list with 2 elements, got %d", len(list.Nodes))
 	}
+}
+
+func TestGetContainingList_FunctionType(t *testing.T) {
+	t.Parallel()
+
+	sourceFile := parser.ParseSourceFile(ast.SourceFileParseOptions{
+		FileName: "/test.ts",
+		PathKey:  "/test.ts",
+	}, "type F = <T, U>(x: U) => void;", core.ScriptKindTS)
+
+	functionType := sourceFile.Statements.Nodes[0].AsTypeAliasDeclaration().Type.AsFunctionTypeNode()
+	typeParameters := functionType.TypeParameters
+	parameters := functionType.Parameters
+
+	assert.Equal(t, format.GetContainingList(typeParameters.Nodes[0], sourceFile), typeParameters)
+	assert.Equal(t, format.GetContainingList(parameters.Nodes[0], sourceFile), parameters)
 }
 
 func forEachDescendantOfKind(node *ast.Node, kind ast.Kind, action func(*ast.Node)) {
