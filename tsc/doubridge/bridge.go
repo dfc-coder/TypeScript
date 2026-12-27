@@ -16,13 +16,14 @@ import (
 // binary SourceFile encoding. This intentionally does not build a Program,
 // resolve modules, perform type checking, or access the filesystem.
 func ParseTypeScript(fileName, source string) ([]byte, error) {
-	if tspath.GetEncodedRootLength(fileName) == 0 || tspath.NormalizePath(fileName) != fileName {
+	name, ok := tspath.TryRootedFilePathFromNormalized(fileName)
+	if !ok {
 		return nil, fmt.Errorf("typescript: expected a normalized absolute file name: %q", fileName)
 	}
 
 	file := parser.ParseSourceFile(ast.SourceFileParseOptions{
-		FileName: fileName,
-		Path:     tspath.Path(fileName),
+		FileName: name,
+		PathKey:  tspath.CaseSensitive.PathKey(name.AsPath()),
 	}, source, core.ScriptKindTS)
 	if diagnostics := file.Diagnostics(); len(diagnostics) != 0 {
 		return nil, fmt.Errorf("typescript: %d parse diagnostics", len(diagnostics))
