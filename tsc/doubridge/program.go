@@ -67,22 +67,25 @@ func OpenProgram(ctx context.Context, rootPath, entryPath string) (*Program, err
 	}()
 
 	fs := newRootFS(root, rootName, entryName)
-	entry := filepath.ToSlash(entryName)
+	entry := tspath.RootedFilePathFromAbsolute(entryName)
 	if !fs.FileExists(entry) {
 		return nil, fmt.Errorf("typescript: entry %q is not a readable regular file inside module root", entry)
 	}
 
-	cwd := filepath.ToSlash(rootName)
-	host := compiler.NewCompilerHost(cwd, bundled.WrapFS(fs), bundled.LibPath(), nil, nil, nil)
+	cwd := tspath.RootedDirectoryPathFromAbsolute(rootName)
+	host := compiler.NewCompilerHost(bundled.WrapFS(fs), bundled.LibPath(), nil, nil, nil)
 	config := tsoptions.NewParsedCommandLine(&core.CompilerOptions{
 		NoLib:           core.TSTrue,
 		AllowJs:         core.TSTrue,
 		ModuleDetection: core.ModuleDetectionKindForce,
-	}, []string{entry}, nil, tspath.ComparePathsOptions{
-		CurrentDirectory:          cwd,
-		UseCaseSensitiveFileNames: fs.UseCaseSensitiveFileNames(),
+	}, []tspath.RootedFilePath{entry}, nil, cwd, fs.CaseSensitivity())
+	p, err := compiler.NewProgram(ctx, compiler.ProgramOptions{
+		ProgramConfig: compiler.ProgramConfig{Config: config},
+		ProgramHosts:  compiler.ProgramHosts{Host: host},
 	})
-	p := compiler.NewProgram(compiler.ProgramOptions{Host: host, Config: config})
+	if err != nil {
+		return nil, err
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -103,7 +106,7 @@ func (p *Program) SourceFileNames() []string {
 	files := p.program.GetSourceFiles()
 	names := make([]string, len(files))
 	for i, file := range files {
-		names[i] = file.FileName()
+		names[i] = file.FileName().AsString()
 	}
 	return names
 }
@@ -116,7 +119,11 @@ func (p *Program) SyntacticDiagnostics(ctx context.Context, fileName string) ([]
 	}
 	var source *ast.SourceFile
 	if fileName != "" {
-		source = p.program.GetSourceFile(filepath.ToSlash(fileName))
+		name, ok := tspath.TryRootedFilePathFromAbsolute(fileName)
+		if !ok {
+			return nil, fmt.Errorf("typescript: invalid absolute file name %q", fileName)
+		}
+		source = p.program.GetSourceFile(name)
 		if source == nil {
 			return nil, fmt.Errorf("typescript: source file not found: %q", fileName)
 		}
@@ -130,7 +137,7 @@ func (p *Program) SyntacticDiagnostics(ctx context.Context, fileName string) ([]
 	for _, d := range raw {
 		item := Diagnostic{Code: d.Code(), Category: int(d.Category()), Message: d.Localize(locale.Default)}
 		if file := d.File(); file != nil {
-			item.FileName = file.FileName()
+			item.FileName = file.FileName().AsString()
 			pos := max(0, min(d.Pos(), len(file.Text())))
 			line, column := scanner.GetECMALineAndUTF16CharacterOfPosition(file, pos)
 			item.Line, item.Column = line+1, int(column)+1
@@ -146,7 +153,11 @@ func (p *Program) SourceFile(ctx context.Context, fileName string) ([]byte, erro
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	file := p.program.GetSourceFile(filepath.ToSlash(fileName))
+	name, ok := tspath.TryRootedFilePathFromAbsolute(fileName)
+	if !ok {
+		return nil, fmt.Errorf("typescript: invalid absolute file name %q", fileName)
+	}
+	file := p.program.GetSourceFile(name)
 	if file == nil {
 		return nil, fmt.Errorf("typescript: source file not found: %q", fileName)
 	}
